@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI 人数カウンター</title>
+    <!-- Tailwind CSS CDNを読み込み -->
+    <script src="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.js"></script>
+    <!-- Chart.js CDNを読み込み（グラフ描画用） -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.js"></script>
+    <style>
+        /* カスタムスタイル */
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f7f9fb; /* 明るい背景 */
+        }
+        .container {
+            max-width: 1200px;
+        }
+        .card {
+            box-shadow: 0 10px 25px rgba(0, 0, 0, 0.05);
+            transition: transform 0.3s ease;
+        }
+        .file-upload-box {
+            border: 2px dashed #cbd5e1; /* slate-300 */
+            transition: border-color 0.3s ease, background-color 0.3s ease;
+        }
+        .file-upload-box:hover {
+            border-color: #6366f1; /* indigo-500 */
+            background-color: #f0f4ff; /* indigo-50の薄い背景 */
+        }
+        /* ロード中アニメーション */
+        .spinner {
+            border: 4px solid rgba(255, 255, 255, 0.3);
+            border-top: 4px solid #fff;
+            border-radius: 50%;
+            width: 24px;
+            height: 24px;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        /* メッセージボックスのスタイル (ブラウザ内通知用) */
+        .message-box {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            z-index: 1000;
+        }
+    </style>
+</head>
+
+<body class="min-h-screen p-4 md:p-8">
+
+    <!-- ブラウザ内メッセージ表示コンテナ -->
+    <div id="message-container" class="message-box"></div>
+
+    <div class="container mx-auto p-4 md:p-6 bg-white rounded-xl card">
+        <header class="text-center mb-10">
+            <h1 class="text-3xl font-bold text-gray-800">AI 人数カウンター</h1>
+            <p class="text-gray-500 mt-2">画像をアップロードして、写っている人数（0人〜10人）を予測します。</p>
+        </header>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-10">
+            
+            <!-- 左側：入力とプレビュー -->
+            <div class="space-y-6">
+                <h2 class="text-xl font-semibold text-gray-700 border-b pb-2">入力と設定</h2>
+
+                <!-- 1. ファイルアップロードエリア -->
+                <div class="file-upload-box p-6 rounded-lg text-center cursor-pointer" onclick="document.getElementById('file-input').click()">
+                    <input type="file" id="file-input" accept="image/*" class="hidden">
+                    <svg class="mx-auto h-12 w-12 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 18m-4-2h4m-2 4h-2" />
+                    </svg>
+                    <p class="mt-1 text-sm text-gray-600 font-medium">画像ファイルを選択</p>
+                    <p id="file-name" class="text-xs text-indigo-500 truncate">ファイルが選択されていません</p>
+                </div>
+
+                <!-- 2. 画像プレビュー -->
+                <div class="bg-gray-100 rounded-lg p-4 h-64 flex items-center justify-center">
+                    <img id="image-preview" class="max-h-full max-w-full rounded-md object-contain hidden" alt="画像プレビュー">
+                    <p id="preview-placeholder" class="text-gray-400">アップロードされた画像がここに表示されます</p>
+                </div>
+
+                <!-- 3. 予測ボタン -->
+                <button id="predict-button" class="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-semibold py-3 px-4 rounded-lg flex items-center justify-center disabled:bg-indigo-400" disabled>
+                    <span id="button-text">予測を実行</span>
+                    <div id="loading-spinner" class="spinner ml-3 hidden"></div>
+                </button>
+                <p id="server-status" class="text-sm text-center font-medium text-gray-500">
+                    サーバー接続確認中...
+                </p>
+            </div>
+
+            <!-- 右側：結果とグラフ -->
+            <div class="space-y-6">
+                <h2 class="text-xl font-semibold text-gray-700 border-b pb-2">予測結果</h2>
+
+                <!-- 1. 結果概要カード -->
+                <div id="result-card" class="bg-indigo-50 p-6 rounded-lg border border-indigo-200 hidden">
+                    <p class="text-sm text-indigo-600 font-medium">予測された人数</p>
+                    <div class="flex items-end justify-between mt-1">
+                        <span id="face-count-display" class="text-6xl font-extrabold text-indigo-700 leading-none">?</span>
+                        <span class="text-2xl text-indigo-600 font-semibold mb-1">人</span>
+                    </div>
+                </div>
+
+                <!-- 2. 確率分布グラフエリア -->
+                <div class="bg-white p-4 rounded-lg border border-gray-200">
+                    <p class="text-sm font-medium text-gray-700 mb-3">人数ごとの確率分布 (%)</p>
+                    <div class="relative h-72">
+                        <canvas id="probability-chart"></canvas>
+                    </div>
+                </div>
+
+                <!-- 3. 詳細メッセージ -->
+                <div class="bg-gray-100 p-4 rounded-lg text-sm text-gray-600">
+                    <p class="font-semibold mb-1">詳細:</p>
+                    <pre id="detail-message" class="whitespace-pre-wrap text-xs">ここにサーバーからの詳細メッセージが表示されます。</pre>
+                </div>
+
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // 設定
+        // --------------------------------------------------------------------------------------
+        // 【修正点】ローカルIPアドレスとポート番号を明示的に指定します。
+        //            「192.168.1.4」をご自身のローカルIPアドレスに置き換え、
+        //            「8000」をサーバーの動作ポートに置き換えてください。
+        // --------------------------------------------------------------------------------------
+        const LOCAL_IP = '192.168.1.4'; // ご自身のローカルIPアドレスに置き換えてください
+        const SERVER_PORT = '8000';    // サーバーのポート番号に置き換えてください
+        const BASE_URL = `http://${LOCAL_IP}:${SERVER_PORT}`;
+        const API_URL = `${BASE_URL}/predict`;
+        const PING_URL = `${BASE_URL}/`;
+        const NUM_CLASSES = 11; // 0人から10人
+
+        let selectedFile = null;
+        let probabilityChart = null;
+        let notificationPermission = Notification.permission; // 現在の通知許可状態
+
+        // --- UI要素の取得 ---
+        const fileInput = document.getElementById('file-input');
+        const fileNameDisplay = document.getElementById('file-name');
+        const imagePreview = document.getElementById('image-preview');
+        const previewPlaceholder = document.getElementById('preview-placeholder');
+        const predictButton = document.getElementById('predict-button');
+        const buttonText = document.getElementById('button-text');
+        const loadingSpinner = document.getElementById('loading-spinner');
+        const serverStatus = document.getElementById('server-status');
+        const resultCard = document.getElementById('result-card');
+        const faceCountDisplay = document.getElementById('face-count-display');
+        const detailMessage = document.getElementById('detail-message');
+        const chartCanvas = document.getElementById('probability-chart');
+        const messageContainer = document.getElementById('message-container');
+
+        // --- ブラウザ内メッセージ表示関数 (OS通知が使えない場合のフォールバック) ---
+        function showInBrowserMessage(text, type = 'success') {
+            const id = Date.now();
+            let color;
+            if (type === 'success') {
+                color = 'bg-green-500';
+            } else if (type === 'error') {
+                color = 'bg-red-500';
+            } else {
+                color = 'bg-yellow-500';
+            }
+
+            const messageDiv = document.createElement('div');
+            messageDiv.id = `msg-${id}`;
+            // translate-x-0 を一時的に外し、アニメーションで表示
+            messageDiv.className = `${color} text-white px-4 py-2 rounded-lg mb-2 shadow-lg transition-all duration-300 transform translate-x-full`;
+            messageDiv.textContent = text;
+
+            messageContainer.prepend(messageDiv);
+
+            // アニメーションでスライドイン
+            setTimeout(() => {
+                messageDiv.classList.remove('translate-x-full');
+            }, 10);
+
+
+            // 3秒後にフェードアウトして削除
+            setTimeout(() => {
+                messageDiv.classList.add('opacity-0', 'translate-x-full');
+                setTimeout(() => messageDiv.remove(), 300); // アニメーション後にDOMから削除
+            }, 3000);
+        }
+
+        // --- OS通知表示関数 ---
+        function showOSNotification(title, body) {
+            try {
+                // permissionが'granted'であることを確認済み
+                new Notification(title, {
+                    body: body,
+                    icon: 'https://placehold.co/48x48/1e3a8a/ffffff?text=AI', // 適切なアイコンを設定
+                    silent: false
+                });
+            } catch (e) {
+                // OS通知の表示に失敗した場合
+                console.warn("OS通知の表示に失敗しました。ブラウザ内メッセージに切り替えます。", e);
+                showInBrowserMessage(`${title}: ${body}`, 'success');
+            }
+        }
+
+        // --- 共通通知ラッパー関数 ---
+        function showNotification(text, type = 'success') {
+            const title = type === 'success' ? '予測成功' : (type === 'error' ? 'エラー' : '警告');
+            
+            if (notificationPermission === 'granted') {
+                showOSNotification(title, text);
+            } else {
+                // OS通知の許可がない場合はブラウザ内メッセージを使用
+                showInBrowserMessage(text, type);
+            }
+        }
+
+        // --- 通知許可の要求（ユーザー操作後にのみ実行） ---
+        function requestNotificationPermission() {
+            if (!("Notification" in window)) {
+                console.log("このブラウザは通知に対応していません。");
+                return;
+            }
+
+            if (notificationPermission === 'default') {
+                // 許可を求める
+                Notification.requestPermission().then(permission => {
+                    notificationPermission = permission;
+                    if (permission === 'granted') {
+                        console.log("通知許可が与えられました。");
+                    }
+                }).catch(err => {
+                    console.error("通知許可の要求中にエラーが発生しました:", err);
+                });
+            }
+        }
+
+
+        // --- グラフ初期化/更新関数 ---
+        function updateChart(probabilities, predictedCount) {
+            const labels = Array.from({ length: NUM_CLASSES }, (_, i) => `${i}人`);
+            
+            const backgroundColors = labels.map((_, i) => 
+                i === predictedCount ? 'rgba(79, 70, 229, 0.8)' : 'rgba(99, 102, 241, 0.4)'
+            );
+            
+            const borderColors = labels.map((_, i) => 
+                i === predictedCount ? 'rgba(79, 70, 229, 1)' : 'rgba(99, 102, 241, 0.8)'
+            );
+
+            const data = {
+                labels: labels,
+                datasets: [{
+                    label: '予測確率 (%)',
+                    data: probabilities,
+                    backgroundColor: backgroundColors,
+                    borderColor: borderColors,
+                    borderWidth: 1
+                }]
+            };
+
+            const config = {
+                type: 'bar',
+                data: data,
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        y: {
+                            beginAtZero: true,
+                            max: 100,
+                            title: {
+                                display: true,
+                                text: '確率 (%)'
+                            }
+                        },
+                        x: {
+                            title: {
+                                display: true,
+                                text: '人数'
+                            }
+                        }
+                    },
+                    plugins: {
+                        legend: {
+                            display: false
+                        },
+                        tooltip: {
+                            callbacks: {
+                                label: function(context) {
+                                    let label = context.dataset.label || '';
+                                    if (label) {
+                                        label += ': ';
+                                    }
+                                    if (context.parsed.y !== null) {
+                                        label += context.parsed.y.toFixed(2) + '%';
+                                    }
+                                    return label;
+                                }
+                            }
+                        }
+                    }
+                }
+            };
+
+            if (probabilityChart) {
+                probabilityChart.destroy(); // 既存のグラフを破棄
+            }
+            probabilityChart = new Chart(chartCanvas, config);
+        }
+
+        // --- サーバーの稼働確認 ---
+        async function checkServerStatus() {
+            try {
+                serverStatus.textContent = `サーバー (${BASE_URL}) に接続中...`;
+                const response = await fetch(PING_URL, {
+                    // キャッシュを防ぐための設定
+                    cache: 'no-store',
+                    mode: 'cors' // CORSリクエストとして送信
+                });
+                
+                if (response.ok) {
+                    serverStatus.textContent = `サーバー (${BASE_URL}) が稼働中です (FastAPI)`;
+                    serverStatus.classList.remove('text-gray-500', 'text-red-500', 'font-bold');
+                    serverStatus.classList.add('text-green-600', 'font-medium');
+                    // ファイルが選択されていればボタンを有効化
+                    if (selectedFile) {
+                        predictButton.disabled = false;
+                    }
+                } else {
+                    throw new Error(`HTTPエラー: ${response.status} (${response.statusText})`);
+                }
+            } catch (error) {
+                // 通信失敗またはCORSエラーの場合
+                console.error("サーバー接続エラー:", error.message);
+                serverStatus.textContent = `サーバー接続に失敗しました。CORS設定、IP、ポート(${BASE_URL})を確認してください。`;
+                serverStatus.classList.remove('text-gray-500', 'text-green-600', 'font-medium');
+                serverStatus.classList.add('text-red-500', 'font-bold');
+                predictButton.disabled = true;
+                // サーバーエラーのみを通知
+                if (!error.message.includes('CORS') && !error.message.includes('fetch')) {
+                     showNotification("サーバーが応答していません。", 'error');
+                }
+            }
+        }
+        
+        // 初回ロード時と5秒ごとにサーバー状態をチェック
+        // 【注意】CORSエラーが頻繁に出る場合は、このsetIntervalをコメントアウトしてください。
+        checkServerStatus();
+        setInterval(checkServerStatus, 5000); 
+
+        // --- イベントリスナー設定 ---
+
+        // ファイル選択時の処理
+        fileInput.addEventListener('change', (event) => {
+            const files = event.target.files;
+            if (files.length > 0) {
+                selectedFile = files[0];
+                fileNameDisplay.textContent = selectedFile.name;
+                
+                // プレビュー表示
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    imagePreview.src = e.target.result;
+                    imagePreview.classList.remove('hidden');
+                    previewPlaceholder.classList.add('hidden');
+                };
+                reader.readAsDataURL(selectedFile);
+                
+                // サーバーが稼働していればボタンを有効化
+                if (serverStatus.classList.contains('text-green-600')) {
+                    predictButton.disabled = false;
+                }
+            } else {
+                selectedFile = null;
+                fileNameDisplay.textContent = 'ファイルが選択されていません';
+                imagePreview.classList.add('hidden');
+                previewPlaceholder.classList.remove('hidden');
+                predictButton.disabled = true;
+            }
+            // 結果表示をリセット
+            resultCard.classList.add('hidden');
+            faceCountDisplay.textContent = '?';
+            detailMessage.textContent = 'ここにサーバーからの詳細メッセージが表示されます。';
+        });
+
+        // 予測ボタンクリック時の処理
+        predictButton.addEventListener('click', async () => {
+            if (!selectedFile) {
+                showNotification("予測する画像を選択してください。", 'warning');
+                return;
+            }
+            
+            // 予測処理開始前に通知許可を求める
+            requestNotificationPermission();
+
+            // UIをロード中に設定
+            predictButton.disabled = true;
+            buttonText.textContent = "予測中...";
+            loadingSpinner.classList.remove('hidden');
+            resultCard.classList.add('hidden');
+            faceCountDisplay.textContent = '...';
+            detailMessage.textContent = 'サーバーにリクエストを送信しています...';
+
+            const formData = new FormData();
+            formData.append('file', selectedFile);
+
+            try {
+                const response = await fetch(API_URL, {
+                    method: 'POST',
+                    body: formData,
+                    mode: 'cors' // CORSリクエストとして送信
+                });
+                
+                // JSONレスポンスを取得する前に、ステータスをチェック
+                if (!response.ok) {
+                    let errorMessage = `サーバーからエラーコード ${response.status} が返されました。`;
+                    try {
+                        const errorData = await response.json();
+                        errorMessage = errorData.detail || errorMessage;
+                    } catch (e) {
+                        // JSONデコードに失敗した場合は、そのままのメッセージを使用
+                    }
+                    throw new Error(`予測失敗: ${errorMessage}`);
+                }
+                
+                const data = await response.json();
+
+                // データ構造のチェック
+                if (data.face_count === undefined || !Array.isArray(data.probabilities) || data.probabilities.length !== NUM_CLASSES) {
+                    throw new Error("サーバーから予期しないデータ構造が返されました。データ長を確認してください。");
+                }
+
+                // 成功時のUI更新
+                faceCountDisplay.textContent = data.face_count;
+                detailMessage.textContent = data.detail || `予測が完了しました。予測人数: ${data.face_count}人。`;
+                resultCard.classList.remove('hidden');
+                
+                // OS通知で結果を知らせる
+                showNotification(`予測完了！結果は ${data.face_count} 人です。`, 'success');
+
+                // グラフを更新
+                updateChart(data.probabilities, data.face_count);
+
+            } catch (error) {
+                // エラーメッセージの表示
+                console.error("Prediction Error:", error);
+                faceCountDisplay.textContent = 'E';
+                detailMessage.textContent = `エラー: ${error.message}`;
+                resultCard.classList.remove('hidden');
+                showNotification(error.message, 'error');
+                
+                // エラー時もグラフを初期化
+                const zeroProbabilities = Array(NUM_CLASSES).fill(0.0);
+                updateChart(zeroProbabilities, -1); 
+
+            } finally {
+                // UIをリセット
+                predictButton.disabled = false;
+                buttonText.textContent = "予測を実行";
+                loadingSpinner.classList.add('hidden');
+                // サーバーが停止している場合は、ボタンを再度無効にする
+                if (!serverStatus.classList.contains('text-green-600')) {
+                    predictButton.disabled = true;
+                }
+            }
+        });
+        
+        // 初期の空グラフを描画
+        window.onload = () => {
+             const zeroProbabilities = Array(NUM_CLASSES).fill(0.0);
+             updateChart(zeroProbabilities, -1); // 予測結果なしとして初期化
+        };
+
+    </script>
+</body>
+</html>

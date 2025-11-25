@@ -1,0 +1,35 @@
+
+#必須: S3バケットからのモデルダウンロード
+
+boto3
+
+fastapi
+
+#uvicorn[standard]は、Webサーバーと関連ライブラリをまとめてインストールします
+
+uvicorn[standard]
+
+#画像アップロード処理に必要 (multipart/form-dataの処理)
+
+python-multipart
+
+
+#AI/推論ライブラリ (PyTorchを使用)
+
+
+
+#PyTorchのコアライブラリ
+
+torch==2.0.1
+
+#画像処理とResNetモデル定義のためのライブラリ
+
+torchvision==0.15.2
+
+#PyTorchの依存ライブラリ (numpy<2.0のバージョン指定も反映)
+
+numpy<2.0
+
+#画像ファイルの読み込みに使用
+
+Pillow
